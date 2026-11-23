@@ -18,7 +18,7 @@ final class RecordWriter
     private string $table;
     private bool $finished = false;
 
-    public function __construct(private readonly string $path, private readonly ConnectionFactory $factory = new ConnectionFactory(), string $table = 'records', private readonly int $minimumShreddingSize = 128, private readonly ?string $memoryLimit = null, private readonly ?int $threads = null)
+    public function __construct(private readonly string $path, private readonly ConnectionFactory $factory = new ConnectionFactory(), string $table = 'records', private readonly int $minimumShreddingSize = 128, private readonly ?string $memoryLimit = null, private readonly ?int $threads = null, private readonly bool $repack = true)
     {
         if (null !== $memoryLimit && !preg_match('/^\d+(\.\d+)?\s?(K|M|G)i?B$/D', $memoryLimit)) {
             throw new \InvalidArgumentException('Memory limit must look like 2GB or 512MiB.');
@@ -146,6 +146,20 @@ final class RecordWriter
         $statement->execute([json_encode(['schema' => 1, 'complete' => true, 'rows' => $this->rows, 'tables' => $this->counts, 'source' => $evidence], JSON_THROW_ON_ERROR)]);
         $statement = null;
         $this->db->exec('CHECKPOINT');
+        // Large source archives can publish the checkpointed staging file directly.
+        // Repacking is optional: COPY FROM DATABASE can require archive-sized allocations.
+        if (!$this->repack) {
+            $this->db = null;
+            if (is_file($this->temporary.'.wal')) {
+                throw new \RuntimeException('Snapshot has an unmerged WAL.');
+            }
+            if (!rename($this->temporary, $this->path)) {
+                throw new \RuntimeException('Cannot publish raw snapshot.');
+            }
+            $this->finished = true;
+
+            return;
+        }
         // Match the folio export's measured packing policy. Block size is fixed at creation,
         // so copy the completed database before hashing/sealing rather than changing it in place.
         clearstatcache(true, $this->temporary);

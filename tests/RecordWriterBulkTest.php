@@ -105,4 +105,52 @@ final class RecordWriterBulkTest extends TestCase
             }rmdir($root);
         }
     }
+
+    public function testDirectPublicationPreservesCompletedDestinationUntilFinish(): void
+    {
+        $root = sys_get_temp_dir().'/record-direct-'.bin2hex(random_bytes(8));
+        mkdir($root);
+        $path = $root.'/raw.duckdb';
+        try {
+            $writer = new RecordWriter($path);
+            $writer->write(['generation' => 'original'], 'old');
+            $writer->finish(['dataset' => 'test/direct']);
+            unset($writer);
+            $originalHash = hash_file('sha256', $path);
+
+            $writer = new RecordWriter($path, memoryLimit: '256MB', threads: 1, repack: false);
+            $payload = ['id' => 'page:1', 'words' => [['text' => 'taxes', 'x' => 2.125]], 'empty' => [], 'flag' => false];
+            $writer->write($payload, 'page:1');
+            $writer->selectTable('source');
+            $writer->write(['id' => 'copy:1'], 'copy:1');
+            $writer->suspend();
+            self::assertSame($originalHash, hash_file('sha256', $path));
+            $writer->dataset(['code' => 'test/direct']);
+            $writer->finish(['dataset' => 'test/direct']);
+            unset($writer);
+            $db = (new ConnectionFactory())->open($path);
+            $reader = new RecordReader($db);
+            self::assertEquals($payload, $reader->get('page:1'));
+            self::assertSame(2.125, $reader->get('page:1')['words'][0]['x']);
+            self::assertSame(['records' => 1, 'source' => 1], $reader->metadata()['tables']);
+            self::assertTrue($reader->metadata()['complete']);
+            self::assertSame(1, (int) $db->query('SELECT count(*) FROM dataset')->fetchColumn());
+            self::assertSame([$path], glob($root.'/*'));
+            unset($reader, $db);
+
+            $publishedHash = hash_file('sha256', $path);
+            $writer = new RecordWriter($path, repack: false);
+            $writer->write(['incomplete' => true], 'unfinished');
+            $writer->suspend();
+            unset($writer);
+            self::assertSame($publishedHash, hash_file('sha256', $path));
+            self::assertSame([$path], glob($root.'/*'));
+        } finally {
+            unset($writer, $reader, $db);
+            foreach (glob($root.'/*') as $file) {
+                unlink($file);
+            }
+            rmdir($root);
+        }
+    }
 }

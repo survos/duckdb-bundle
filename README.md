@@ -1,8 +1,63 @@
 # DuckDB Bundle
 
-Explicit named sources and read-only native PDO connections for PHP 8.5 and
+Explicit named sources, read-only native PDO connections, and opt-in coordinated local writes for PHP 8.5 and
 Symfony 8.1/8.2, with PDO timing and schema inspection. No API Platform dependency.
 No directory scanning, discovery, or connections during container compilation.
+
+## Coordinated access from concurrent workers
+
+Inject `ConnectionCoordinator` to share a local writable file between cooperating
+PHP processes. Existing factories, named sources and pools keep their current behavior;
+they do not automatically participate in these locks.
+
+```php
+use Survos\DuckDbBundle\ConnectionCoordinator;
+use Survos\DuckDbBundle\CoordinatedSession;
+
+// Compute chunks / call the embedding provider BEFORE opening the session.
+$coordinator->write($path, function (CoordinatedSession $db) use ($id, $vector): void {
+    $db->execute('INSERT INTO vectors VALUES (?, CAST(? AS DOUBLE[768])) ON CONFLICT DO NOTHING',
+        [$id, json_encode($vector, JSON_THROW_ON_ERROR)]);
+});
+
+$rows = $coordinator->read($path, fn (CoordinatedSession $db) =>
+    $db->fetchAll('SELECT id FROM vectors ORDER BY id LIMIT 10'));
+```
+
+Each write acquires a Symfony `FlockStore` exclusive lock **before opening PDO**,
+starts a transaction, commits or rolls back, closes the session/connection, then
+releases the lock. Readers acquire shared locks and open read-only connections.
+The session exposes `execute()`, `fetchAll()` and `fetchOne()` with bound parameters;
+results are materialized so statements cannot retain an unlocked connection. A
+retained session becomes unusable when its callback finishes. Do not issue SQL
+transaction control, attach other databases, or open independent connections inside
+the callback; transaction and connection ownership belongs to the coordinator.
+
+Blocking acquisition is the default. Pass `blocking: false` to either method to
+receive Symfony's `LockConflictedException` immediately and let a worker retry.
+Do not hold a session during HTTP calls or expensive computation. Nested coordinated
+operations are rejected (including through another coordinator instance) to avoid
+self-deadlock and cross-file lock-order problems. Independent processes and files
+can progress concurrently; writes to one file take turns.
+
+Lock identity uses the canonical file path; existing symlinks resolve to the same
+lock. The stable Symfony lock file lives in the database's parent directory, outside
+the application's deployment/cache directory. All participants must use the same
+canonical path and filesystem namespace, with access to that directory. Create the
+parent directory first. Hard-link aliases and dangling symlinks are rejected. Do
+not rename, replace or unlink an active database or its lock files. This implementation
+targets local Unix filesystems; it is not an S3/NFS/multi-host writable database.
+
+DuckDB's native WAL is enabled by its normal persistent write behavior; there is no
+SQLite-style `journal_mode` setting. A killed process releases the OS lock. A subsequent
+**write** session reopens DuckDB and recovers committed WAL changes; uncommitted work
+is discarded. Reopen writable for recovery before serving read-only sessions after
+a crash. Never delete a WAL to clear contention. This API does not claim simultaneous
+cross-process writes, automatic message delivery, or exactly-once external model calls.
+Keep snapshots/ES available for chat readers that should not wait for live writers.
+
+Integration tests launch separate PHP processes for contended updates, shared readers,
+symlink identity, rollback, killed writers and committed/uncommitted WAL recovery.
 
 ## Install
 
@@ -316,3 +371,10 @@ an 8,192-record / 8 MiB encoded-payload limit (a single larger record is retaine
 whole). No temporary JSONL file or inferred fixed schema is required. Sequence,
 nullable source IDs, table switching, writer-pool suspension, completion metadata
 and checkpointed atomic publication retain the same contracts.
+
+By default, `finish()` repacks the completed database before publication. For
+large archives, pass `repack: false` to publish the checkpointed staging database
+directly and avoid the additional `COPY FROM DATABASE` allocation. Both modes
+close the connection, reject an unmerged WAL and atomically replace the output;
+an unfinished writer leaves an existing destination intact. This option does
+not provide cross-process resume or impose a process-wide memory limit.

@@ -55,6 +55,7 @@ final class SurvosDuckDbBundle extends AbstractSurvosBundle
             ])->autoconfigure();
         }
         $factory = $services->set(ConnectionFactory::class);
+        $services->set(ConnectionCoordinator::class)->args([service(ConnectionFactory::class)]);
         $pool = $services->set(ConnectionPool::class)->arg('$ttlSeconds', $config['pool']['ttl'])->arg('$maxConnections', $config['pool']['max_connections']);
         if ($config['profiling'] ?? $builder->getParameter('kernel.debug')) {
             $services->set(Debug\QueryRecorder::class)->arg('$maxQueries', $config['max_queries'])->tag('kernel.reset', ['method' => 'reset']);

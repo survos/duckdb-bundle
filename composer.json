@@ -1,6 +1,6 @@
 {
     "name": "survos/duckdb-bundle",
-    "description": "Read-only DuckDB PDO connections and explicit named local or S3 sources for Symfony.",
+    "description": "DuckDB PDO sources, profiling and coordinated local read/write sessions for Symfony.",
     "type": "symfony-bundle",
     "license": "MIT",
     "keywords": [
@@ -14,7 +14,8 @@
         "ext-pdo": "*",
         "ext-pdo_duckdb": "*",
         "survos/kit-bundle": "^2.36",
-        "symfony/framework-bundle": "^8.1"
+        "symfony/framework-bundle": "^8.1",
+        "symfony/lock": "^8.1"
     },
     "require-dev": {
         "phpunit/phpunit": "^13.0",
@@ -23,7 +24,8 @@
         "symfony/web-profiler-bundle": "^8.1",
         "symfony/stopwatch": "^8.1",
         "doctrine/dbal": "^4.4",
-        "thomas-0816/doctrine-dbal-duckdb": "^1.3"
+        "thomas-0816/doctrine-dbal-duckdb": "^1.3",
+        "symfony/process": "^8.1"
     },
     "autoload": {
         "psr-4": {
