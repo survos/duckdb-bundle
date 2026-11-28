@@ -18,13 +18,16 @@ final class RecordWriter
     private string $table;
     private bool $finished = false;
 
-    public function __construct(private readonly string $path, private readonly ConnectionFactory $factory = new ConnectionFactory(), string $table = 'records', private readonly int $minimumShreddingSize = 128, private readonly ?string $memoryLimit = null, private readonly ?int $threads = null, private readonly bool $repack = true)
+    public function __construct(private readonly string $path, private readonly ConnectionFactory $factory = new ConnectionFactory(), string $table = 'records', private readonly int $minimumShreddingSize = 128, private readonly ?string $memoryLimit = null, private readonly ?int $threads = null, private readonly bool $repack = true, private readonly ?int $rowGroupSize = null)
     {
         if (null !== $memoryLimit && !preg_match('/^\d+(\.\d+)?\s?(K|M|G)i?B$/D', $memoryLimit)) {
             throw new \InvalidArgumentException('Memory limit must look like 2GB or 512MiB.');
         }
         if (null !== $threads && $threads < 1) {
             throw new \InvalidArgumentException('Threads must be positive.');
+        }
+        if (null !== $rowGroupSize && ($rowGroupSize < 2048 || 0 !== $rowGroupSize % 2048)) {
+            throw new \InvalidArgumentException('Row group size must be a positive multiple of 2048.');
         }
         if (!is_dir(dirname($path))) {
             throw new \InvalidArgumentException('Create the snapshot directory before opening a writer.');
@@ -59,7 +62,7 @@ final class RecordWriter
         if ($this->minimumShreddingSize < 1) {
             throw new \InvalidArgumentException('Minimum shredding size must be positive.');
         }
-        $this->db = $this->factory->pdo('duckdb:'.$this->temporary, 'raw-build');
+        $this->db = $this->factory->pdo(null === $this->rowGroupSize ? 'duckdb:'.$this->temporary : 'duckdb::memory:', 'raw-build');
         $version = ltrim((string) $this->db->query('SELECT version()')->fetchColumn(), 'v');
         if (version_compare($version, '2.0.0', '<')) {
             throw new \RuntimeException('Record snapshots require DuckDB 2.0 or newer; upgrade ext-pdo_duckdb and its embedded engine.');
@@ -73,6 +76,13 @@ final class RecordWriter
         }
         if (null !== $this->threads) {
             $this->db->exec('SET threads = '.$this->threads);
+        }
+        if (null !== $this->rowGroupSize) {
+            // Reapply the attachment option after suspend(), and retain disk spill
+            // beside the staging file rather than in the working directory.
+            $this->db->exec('SET temp_directory = '.$this->db->quote($this->temporary.'.tmp'));
+            $this->db->exec('ATTACH '.$this->db->quote($this->temporary).' AS snapshot (ROW_GROUP_SIZE '.$this->rowGroupSize.')');
+            $this->db->exec('USE snapshot');
         }
     }
 
@@ -165,7 +175,8 @@ final class RecordWriter
         clearstatcache(true, $this->temporary);
         $blockSize = filesize($this->temporary) < 16 * 1024 * 1024 ? 16384 : 65536;
         $packed = $this->temporary.'.packed';
-        $this->db->exec('ATTACH '.$this->db->quote($packed).' AS packed (BLOCK_SIZE '.$blockSize.')');
+        $rowGroupOption = null === $this->rowGroupSize ? '' : ', ROW_GROUP_SIZE '.$this->rowGroupSize;
+        $this->db->exec('ATTACH '.$this->db->quote($packed).' AS packed (BLOCK_SIZE '.$blockSize.$rowGroupOption.')');
         $database = '"'.str_replace('"', '""', (string) $this->db->query('SELECT current_database()')->fetchColumn()).'"';
         $this->db->exec('COPY FROM DATABASE '.$database.' TO packed');
         $this->db->exec('CHECKPOINT packed');

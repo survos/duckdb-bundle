@@ -11,6 +11,43 @@ use Survos\DuckDbBundle\RecordWriter;
 
 final class RecordWriterBulkTest extends TestCase
 {
+    public function testSmallRowGroupsSurviveSuspendAndBothPublicationModes(): void
+    {
+        $root = sys_get_temp_dir().'/record-groups-'.bin2hex(random_bytes(8));
+        mkdir($root);
+        try {
+            foreach ([false, true] as $repack) {
+                $path = $root.'/'.(int) $repack.'.duckdb';
+                $writer = new RecordWriter($path, repack: $repack, rowGroupSize: 2048);
+                for ($i = 0; $i < 5000; ++$i) {
+                    $writer->write(['i' => $i, 'box' => [1.25, 2.5]], (string) $i);
+                    if (2500 === $i) {
+                        $writer->suspend();
+                    }
+                }
+                $writer->finish(['dataset' => 'test/groups']);
+                unset($writer);
+                $db = (new ConnectionFactory())->open($path);
+                self::assertGreaterThanOrEqual(3, (int) $db->query("SELECT count(DISTINCT row_group_id) FROM pragma_storage_info('records')")->fetchColumn());
+                self::assertLessThanOrEqual(2048, (int) $db->query("SELECT max(count) FROM pragma_storage_info('records') WHERE column_name = 'sequence'")->fetchColumn());
+                $reader = new RecordReader($db);
+                $last = $reader->get('4999');
+                self::assertSame(4999, $last['i']);
+                self::assertSame([1.25, 2.5], $last['box']);
+                self::assertSame(5000, $reader->metadata()['rows']);
+                unset($reader, $db);
+            }
+            $this->expectException(\InvalidArgumentException::class);
+            new RecordWriter($root.'/invalid.duckdb', rowGroupSize: 2047);
+        } finally {
+            unset($writer, $reader, $db);
+            foreach (glob($root.'/*') as $file) {
+                unlink($file);
+            }
+            rmdir($root);
+        }
+    }
+
     public function testBulkPreservesTypesIdentifiersOrderAndTableSwitches(): void
     {
         $root = sys_get_temp_dir().'/record-bulk-'.bin2hex(random_bytes(8));

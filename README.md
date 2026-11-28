@@ -379,6 +379,14 @@ close the connection, reject an unmerged WAL and atomically replace the output;
 an unfinished writer leaves an existing destination intact. This option does
 not provide cross-process resume or impose a process-wide memory limit.
 
+For large nested records, `rowGroupSize: 2048` opts into smaller DuckDB storage
+groups. The value must be a positive multiple of 2,048; omitting it retains
+DuckDB's default. This is separate from PHP ingestion batches and the VARIANT
+shredding threshold. The setting is reapplied after suspension and retained during
+repacking; temporary spill stays beside the staging database. Smaller groups can
+reduce the data a checkpoint processes together, but total process memory still
+needs measurement with the actual records.
+
 ## Optional MCP inspection
 
 Install and register `symfony/mcp-bundle` in the consuming app (the same component
