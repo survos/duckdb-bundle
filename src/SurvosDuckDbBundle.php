@@ -53,7 +53,7 @@ final class SurvosDuckDbBundle extends AbstractSurvosBundle
         parent::loadExtension($config, $container, $builder);
         $services = $container->services();
         if ($config['mcp']['enabled']) {
-            if (!class_exists(\Mcp\Capability\Attribute\McpTool::class)) {
+            if (!class_exists(\Mcp\Server\Capability\Attribute\McpTool::class)) {
                 throw new \LogicException('DuckDB MCP requires symfony/mcp-bundle (or mcp/sdk for a custom transport).');
             }
             foreach ($config['mcp']['sources'] as $name => $tables) {

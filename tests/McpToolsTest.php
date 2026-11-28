@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Survos\DuckDbBundle\Tests;
 
-use Mcp\Exception\ToolCallException;
+use Mcp\Server\Exception\ToolCallException;
 use PHPUnit\Framework\TestCase;
 use Survos\DuckDbBundle\ConnectionFactory;
 use Survos\DuckDbBundle\Mcp\DuckDbTools;
