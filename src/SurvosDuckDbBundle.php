@@ -20,6 +20,13 @@ final class SurvosDuckDbBundle extends AbstractSurvosBundle
     public function configure(DefinitionConfigurator $definition): void
     {
         $definition->rootNode()->children()
+            ->arrayNode('mcp')->addDefaultsIfNotSet()->children()
+                ->booleanNode('enabled')->defaultFalse()->end()
+                ->integerNode('max_rows')->min(1)->max(1000)->defaultValue(100)->end()
+                ->integerNode('max_bytes')->min(1024)->max(1048576)->defaultValue(65536)->end()
+                ->arrayNode('sources')->useAttributeAsKey('name')->normalizeKeys(false)
+                    ->arrayPrototype()->scalarPrototype()->end()->end()->end()
+            ->end()->end()
             ->booleanNode('profiling')->defaultNull()->end()
             ->booleanNode('collect_schema')->defaultTrue()->end()
             ->arrayNode('pool')->addDefaultsIfNotSet()->children()
@@ -45,6 +52,20 @@ final class SurvosDuckDbBundle extends AbstractSurvosBundle
     {
         parent::loadExtension($config, $container, $builder);
         $services = $container->services();
+        if ($config['mcp']['enabled']) {
+            if (!class_exists(\Mcp\Capability\Attribute\McpTool::class)) {
+                throw new \LogicException('DuckDB MCP requires symfony/mcp-bundle (or mcp/sdk for a custom transport).');
+            }
+            foreach ($config['mcp']['sources'] as $name => $tables) {
+                if (!isset($config['sources'][$name]) || [] === $tables) {
+                    throw new \LogicException('Each MCP source must be a configured DuckDB source with an explicit table allowlist.');
+                }
+            }
+            $services->set(Mcp\DuckDbTools::class)->args([
+                service(NamedSources::class), service(SnapshotInspector::class),
+                $config['mcp']['sources'], $config['mcp']['max_rows'], $config['mcp']['max_bytes'],
+            ])->autoconfigure();
+        }
         $services->set(SchemaInspector::class);
         $services->set(SnapshotInspector::class);
         $services->set(Inspection\LegacyProfileExporter::class);

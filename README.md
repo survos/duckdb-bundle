@@ -378,3 +378,52 @@ directly and avoid the additional `COPY FROM DATABASE` allocation. Both modes
 close the connection, reject an unmerged WAL and atomically replace the output;
 an unfinished writer leaves an existing destination intact. This option does
 not provide cross-process resume or impose a process-wide memory limit.
+
+## Optional MCP inspection
+
+Install and register `symfony/mcp-bundle` in the consuming app (the same component
+used by FF and KPA). DuckDB does not create a transport, route or public download.
+Without explicit opt-in, no DuckDB MCP service is registered. Enabling it without
+`mcp/sdk` installed fails with an actionable configuration error.
+
+```yaml
+# config/packages/survos_duck_db.yaml
+survos_duck_db:
+    sources:
+        catalog:
+            uri: '%kernel.project_dir%/data/catalog.dfolio'
+    mcp:
+        enabled: true
+        max_rows: 100
+        max_bytes: 65536
+        sources:
+            catalog: [records] # explicit main-schema base-table names
+
+# Add this namespace to an existing MCP server's registry:
+mcp:
+    servers:
+        app:
+            registry: ['App\Mcp\', 'Survos\DuckDbBundle\Mcp\']
+```
+
+Keep the app's existing MCP transport, route import and authentication. Alternatively,
+configure a dedicated MCP server using only `Survos\DuckDbBundle\Mcp\` as its registry.
+The tools are `duckdb_sources`, `duckdb_schema`, `duckdb_sample`, `duckdb_fields`,
+and `duckdb_distribution`. The latter two inspect VARIANT columns using literal
+field paths. Sources use the existing local/S3 read-only connection factory.
+A `.dfolio` is a DuckDB database and works the same way; choose its actual table
+names in the allowlist. Other tables, views, arbitrary paths and arbitrary SQL are
+not accepted. All columns in an allowed table are exposed; select tables accordingly.
+
+This is query access to selected data, not access to download the original file.
+There is no implicit exposure of every configured source. Source listings omit
+paths and credentials, and driver failures are sanitized. Samples are unordered
+and report truncation; other responses exceeding the byte budget return an error.
+
+Row and response-byte caps do **not** bound database work or peak memory for a
+single large value. Field distributions are exact scans and this first version
+has no query cancellation/timeout. Use trusted, appropriately sized snapshots;
+apply authentication, rate limits and worker resource limits in the host app.
+Read-only mode alone is not a sandbox for untrusted DuckDB files. The fixed tools
+are not intended as an arbitrary SQL interface. S3 sources need the existing
+`httpfs` setup and credentials on the server, never supplied by the MCP caller.

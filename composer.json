@@ -25,7 +25,8 @@
         "symfony/stopwatch": "^8.1",
         "doctrine/dbal": "^4.4",
         "thomas-0816/doctrine-dbal-duckdb": "^1.3",
-        "symfony/process": "^8.1"
+        "symfony/process": "^8.1",
+        "symfony/mcp-bundle": "^1.0.0-beta1"
     },
     "autoload": {
         "psr-4": {
@@ -41,6 +42,7 @@
         "symfony/web-profiler-bundle": "Render the DuckDB toolbar and profile panel in debug applications.",
         "doctrine/dbal": "Automatically profile DuckDB Doctrine queries when the middleware integration is available.",
         "symfony/console": "Use the duckdb:inspect snapshot inspection command.",
-        "survos/jsonl-bundle": "Enable optional legacy profile export via Sqlite\\LegacyProfile."
+        "survos/jsonl-bundle": "Enable optional legacy profile export via Sqlite\\LegacyProfile.",
+        "symfony/mcp-bundle": "Expose explicitly allowed DuckDB tables through the application MCP server"
     }
 }
