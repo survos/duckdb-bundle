@@ -44,8 +44,5 @@
         "symfony/console": "Use the duckdb:inspect snapshot inspection command.",
         "survos/jsonl-bundle": "Enable optional legacy profile export via Sqlite\\LegacyProfile.",
         "symfony/mcp-bundle": "Expose explicitly allowed DuckDB tables through the application MCP server"
-    },
-    "conflict": {
-        "mcp/sdk": "<0.10"
     }
 }

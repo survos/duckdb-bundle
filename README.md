@@ -392,7 +392,9 @@ needs measurement with the actual records.
 Install and register `symfony/mcp-bundle` in the consuming app (the same component
 used by FF and KPA). DuckDB does not create a transport, route or public download.
 Without explicit opt-in, no DuckDB MCP service is registered. Enabling it without
-`mcp/sdk` installed fails with an actionable configuration error.
+`mcp/sdk` 0.10 or newer installed fails with an actionable configuration error.
+Applications using older SDK versions can use all other DuckDB features with
+this optional integration disabled.
 
 ```yaml
 # config/packages/survos_duck_db.yaml
