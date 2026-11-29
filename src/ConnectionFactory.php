@@ -7,14 +7,30 @@ namespace Survos\DuckDbBundle;
 /** Creates fresh connections without discovery or pooling. */
 final readonly class ConnectionFactory
 {
-    public function __construct(private ?Debug\QueryRecorder $recorder = null, private ?SchemaInspector $inspector = null)
+    public function __construct(private ?Debug\QueryRecorder $recorder = null, private ?SchemaInspector $inspector = null, private array $extensions = [])
     {
+        foreach ($extensions as $extension) {
+            if (!is_string($extension) || !preg_match('/^[a-z][a-z0-9_]*$/D', $extension)) {
+                throw new \InvalidArgumentException('Extensions must be simple extension names.');
+            }
+        }
     }
 
     /** A PDO that reports to the profiler when it is on; for callers that run their own ATTACH sequence. */
     public function pdo(string $dsn, string $source, array $options = [], ?string $location = null, ?string $endpoint = null): \PDO
     {
-        return null === $this->recorder ? new \PDO($dsn, options: $options) : new Debug\TraceablePdo($dsn, $this->recorder, $source, $options, $location, $endpoint);
+        // Installation belongs to provisioning, including implicitly requested extensions.
+        $options[\PDO::DUCKDB_ATTR_CONFIG]['autoinstall_known_extensions'] = 'false';
+        $db = null === $this->recorder ? new \PDO($dsn, options: $options) : new Debug\TraceablePdo($dsn, $this->recorder, $source, $options, $location, $endpoint);
+        foreach (array_unique($this->extensions) as $extension) {
+            try {
+                $db->exec('LOAD '.$extension);
+            } catch (\Throwable) {
+                throw new \RuntimeException(sprintf('Unable to load DuckDB extension "%s". Install it during provisioning with the same DuckDB runtime and extension directory.', $extension));
+            }
+        }
+
+        return $db;
     }
 
     /** Marks the end of a caller's own open sequence (ATTACH and friends) so the profiler shows its cost. */

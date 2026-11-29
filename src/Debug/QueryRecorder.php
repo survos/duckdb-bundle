@@ -64,7 +64,9 @@ final class QueryRecorder
             $this->errors += (int) (null !== $error);
             if (count($this->queries) < $this->maxQueries) {
                 // Never expose CREATE SECRET text, even with inline credentials.
-                $sql = preg_match('/\bSECRET\b/i', $sql) ? '[secret statement redacted]' : substr($sql, 0, 10000);
+                // A generated ATTACH with an empty DSN references a secret by name only.
+                $safeReference = preg_match('/^ATTACH \'\' AS "[a-z][a-z0-9_]*" \(TYPE postgres, READ_ONLY, SECRET [a-z][a-z0-9_]*\)$/D', $sql);
+                $sql = !$safeReference && preg_match('/\bSECRET\b/i', $sql) ? '[secret statement redacted]' : substr($sql, 0, 10000);
                 $this->entryIndexes[$entryId] = count($this->queries);
                 $this->queries[] = ['id' => $entryId, 'resultCount' => 'exec' === $operation && is_int($result) ? $result : null, 'connectionId' => $connectionId, 'source' => $source, 'operation' => $operation, 'sql' => $sql, 'duration' => $milliseconds, 'error' => $error];
             }
@@ -79,6 +81,17 @@ final class QueryRecorder
         } finally {
             --$this->suspended;
         }
+    }
+
+    public function recordPostgresAttachment(int $id, string $alias, string $host, int $port, string $database, float $milliseconds, bool $success): void
+    {
+        if (!isset($this->connections[$id])) {
+            return;
+        }
+        $this->connections[$id]['attachments'][$alias] = [
+            'type' => 'postgres', 'host' => $host, 'port' => $port, 'database' => $database,
+            'readOnly' => true, 'duration' => $milliseconds, 'status' => $success ? 'ready' : 'failed',
+        ];
     }
 
     public function recordResult(int $entryId, int $count): void
@@ -100,6 +113,7 @@ final class QueryRecorder
             'dsn' => $this->safeLocation($dsn), 'location' => $this->safeLocation($location),
             'endpoint' => null === $endpoint ? null : $this->safeLocation($endpoint),
             'connectDuration' => 0.0, 'openDuration' => 0.0, 'status' => 'opening', 'error' => null,
+            'attachments' => [],
         ];
 
         return $id;

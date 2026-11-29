@@ -31,6 +31,13 @@
     {% for connection in collector.connections %}<tr><td>#{{ connection.id }} {{ connection.source }}</td><td><strong>{{ connection.transport }}</strong><br><code>{{ connection.location }}</code><br>PDO: <code>{{ connection.dsn }}</code>{% if connection.endpoint %}<br>Endpoint: <code>{{ connection.endpoint }}</code>{% endif %}</td><td>{{ connection.connectDuration|number_format(3) }}</td><td>{{ connection.openDuration|number_format(3) }}</td><td>{{ connection.status }} {{ connection.error }}</td></tr>{% else %}<tr><td colspan="5">No connections opened during this profile.</td></tr>{% endfor %}
     </tbody></table>
     <p>S3 opens include extension setup and read-only attachment. Schema inspection is excluded. Open time overlaps setup SQL timings; do not add them together.</p>
+    <h3>PostgreSQL attachments</h3>
+    <p>Connection targets are visible; usernames, passwords and other credential parameters are omitted.</p>
+    <table><thead><tr><th>Connection / alias</th><th>Host</th><th>Port</th><th>Database</th><th>Access</th><th>Time (ms)</th><th>Status</th></tr></thead><tbody>
+    {% for connection in collector.connections %}{% for alias, attachment in connection.attachments|default([]) %}
+        <tr><td>#{{ connection.id }} / {{ alias }}</td><td>{{ attachment.host }}</td><td>{{ attachment.port }}</td><td>{{ attachment.database }}</td><td>read-only</td><td>{{ attachment.duration|number_format(3) }}</td><td>{{ attachment.status }}</td></tr>
+    {% endfor %}{% endfor %}
+    </tbody></table>
     <h2>DuckDB calls</h2>
     <p>Doctrine also records queries executed through DBAL. This panel adds DuckDB connection details, schema snapshots, and direct PDO calls. The two collectors overlap; their totals should not be added together.</p>
     <div class="metrics"><div class="metric"><span class="value">{{ collector.queryCount }}</span><span class="label">PDO calls</span></div><div class="metric"><span class="value">{{ collector.duration|number_format(2) }} <span class="unit">ms</span></span><span class="label">Execution time</span></div><div class="metric"><span class="value">{{ collector.errorCount }}</span><span class="label">Errors</span></div></div>

@@ -30,6 +30,11 @@ final class TraceablePdo extends \PDO
         $this->recorder->opened($this->connectionId, $milliseconds, $error);
     }
 
+    public function recordPostgresAttachment(string $alias, string $host, int $port, string $database, float $milliseconds, bool $success): void
+    {
+        $this->recorder->recordPostgresAttachment($this->connectionId, $alias, $host, $port, $database, $milliseconds, $success);
+    }
+
     public function query(string $query, ?int $fetchMode = null, mixed ...$fetchModeArgs): \PDOStatement|false
     {
         return $this->recorder->measure($this->source, 'query', $query, fn () => null === $fetchMode ? parent::query($query) : parent::query($query, $fetchMode, ...$fetchModeArgs), $this->connectionId);

@@ -437,3 +437,88 @@ apply authentication, rate limits and worker resource limits in the host app.
 Read-only mode alone is not a sandbox for untrusted DuckDB files. The fixed tools
 are not intended as an arbitrary SQL interface. S3 sources need the existing
 `httpfs` setup and credentials on the server, never supplied by the MCP caller.
+
+## Extensions and live PostgreSQL joins
+
+A common application architecture keeps bulky, mostly immutable **text and
+embeddings in DuckDB**, while **users and mutable application data stay in
+PostgreSQL**. Examples include legislative archives with reading lists, newspaper
+archives with annotations, and document collections with user-owned research folders.
+The PostgreSQL extension lets one PHP DuckDB connection query both stores together.
+
+| DuckDB archive | PostgreSQL application |
+| --- | --- |
+| Document metadata, full text, versions, embeddings | Users, bookmarks, notes, permissions, workflow state |
+| Versioned files, optionally on S3 | Transactional writes through the application's ORM |
+| Shared stable resource identifier | External resource reference plus a normal user foreign key |
+
+Keep large immutable payloads out of the transactional database without copying
+users or user-owned state into archive files. DuckDB performs the cross-engine query;
+PostgreSQL does not need a server-side DuckDB extension. The application still
+enforces authorization and owns bookmark writes. There is no cross-database foreign
+key from Postgres into a DuckDB file; use stable resource references or retain a
+small identity catalog in Postgres when ORM relationships require one.
+
+```yaml
+survos_duck_db:
+    extensions: [postgres] # add httpfs for S3 sources
+    sources:
+        bills:
+            uri: '%kernel.project_dir%/data/archives/virginia-20251.duckdb'
+            postgres:
+                app:
+                    url: '%env(resolve:DATABASE_URL)%'
+```
+
+`NamedSources::open('bills')` returns one PDO connection with the archive as its
+current database and the live Postgres database attached read-only as `app`.
+Query archive tables normally and Postgres tables as `app.public.table_name`.
+Join on stable resource keys. Postgres rows are read at query time; attachment
+does not replicate tables or put archived text back into the application database.
+
+For example, using the bookmark bundle's external-resource columns:
+
+```sql
+SELECT b.bill_key, b.title, bm.created AS bookmarked_at
+FROM bills AS b
+JOIN app.public.bookmark AS bm ON bm.local_id = b.bill_key
+WHERE bm.provider = 'lis'
+  AND bm.dataset = 'va:20251'
+  AND bm.core_code = 'Bill'
+  AND bm.user_id = ?;
+```
+
+Bind the authenticated user's ID; do not take ownership from an untrusted request.
+The same pattern can join document or embedding search results to that user's saved
+items. Scope remote data early and inspect query plans: filter pushdown helps, but a
+cross-engine join does not guarantee that all work runs on PostgreSQL. Extension
+loading alone does not move, index, or search embedding vectors for you.
+
+Provision every extension with `INSTALL postgres` (and `INSTALL httpfs` where needed)
+using the **same PHP/PDO DuckDB build, runtime user and extension directory** as
+FrankenPHP. The factory only executes `LOAD` and disables automatic installation
+on every connection it creates. A missing configured extension raises a provisioning
+error. Empty `extensions` remains the default; existing source definitions are valid.
+This also means S3 consumers must explicitly provision httpfs rather than rely on
+DuckDB's implicit downloading. Reprovision after engine/platform upgrades and restart
+long-running workers after extension updates.
+
+For callers managing their own attachments:
+
+```php
+$factory = new ConnectionFactory(extensions: ['postgres']);
+$db = $factory->open($archivePath);
+(new PostgresConfiguration($postgresUrl))->attach($db, 'app');
+```
+
+PostgresConfiguration accepts postgres/postgresql URLs, including Doctrine's
+`serverVersion` (removed) and `charset` (mapped to `client_encoding`) options.
+Credentials are bound into temporary named secrets; ATTACH contains no password,
+the profiler redacts secret statements, and connection exceptions are sanitized.
+The profiler separately shows attachment host, port, database, alias, timing and
+status. Failed connections also identify that target without disclosing credentials.
+An ATTACH referencing a named secret remains visible; secret values stay hidden.
+Use a read-only PostgreSQL role as well as the enforced READ_ONLY attachment.
+Extension names and attachment aliases accept only simple lowercase identifiers.
+Configure all attachments before placing a connection into a pool; do not attach
+user-specific databases to a shared pooled connection.

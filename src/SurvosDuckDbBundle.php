@@ -27,6 +27,7 @@ final class SurvosDuckDbBundle extends AbstractSurvosBundle
                 ->arrayNode('sources')->useAttributeAsKey('name')->normalizeKeys(false)
                     ->arrayPrototype()->scalarPrototype()->end()->end()->end()
             ->end()->end()
+            ->arrayNode('extensions')->scalarPrototype()->end()->defaultValue([])->end()
             ->booleanNode('profiling')->defaultNull()->end()
             ->booleanNode('collect_schema')->defaultTrue()->end()
             ->arrayNode('pool')->addDefaultsIfNotSet()->children()
@@ -36,6 +37,9 @@ final class SurvosDuckDbBundle extends AbstractSurvosBundle
             ->integerNode('max_queries')->min(1)->defaultValue(500)->end()
             ->arrayNode('sources')->useAttributeAsKey('name')->normalizeKeys(false)->arrayPrototype()->children()
                 ->scalarNode('uri')->isRequired()->cannotBeEmpty()->end()
+                ->arrayNode('postgres')->useAttributeAsKey('name')->normalizeKeys(false)->arrayPrototype()->children()
+                    ->scalarNode('url')->isRequired()->cannotBeEmpty()->end()
+                ->end()->end()->end()
                 ->arrayNode('s3')->children()
                     ->scalarNode('endpoint')->defaultValue('https://s3.amazonaws.com')->end()
                     ->scalarNode('region')->defaultValue('us-east-1')->end()
@@ -75,7 +79,7 @@ final class SurvosDuckDbBundle extends AbstractSurvosBundle
                 service(SnapshotInspector::class), service(Inspection\LegacyProfileExporter::class),
             ])->autoconfigure();
         }
-        $factory = $services->set(ConnectionFactory::class);
+        $factory = $services->set(ConnectionFactory::class)->arg('$extensions', $config['extensions']);
         $services->set(ConnectionCoordinator::class)->args([service(ConnectionFactory::class)]);
         $pool = $services->set(ConnectionPool::class)->arg('$ttlSeconds', $config['pool']['ttl'])->arg('$maxConnections', $config['pool']['max_connections']);
         if ($config['profiling'] ?? $builder->getParameter('kernel.debug')) {
