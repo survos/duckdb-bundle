@@ -121,6 +121,16 @@ final class RecordWriter
         // Keep each body as JSON until DuckDB casts it directly to VARIANT. A single
         // parameter avoids preparing thousands of scalar SQL expressions per batch.
         $entry = '['.(++$this->counts[$this->table]).','.json_encode($sourceId, JSON_THROW_ON_ERROR).','.$json.']';
+        if (strlen($entry) >= self::BATCH_BYTES) {
+            // json_each materializes the enclosing array and extracted JSON values.
+            // A record larger than the batch budget cannot be split: insert its
+            // body directly to avoid multiplying its memory footprint.
+            $this->flush();
+            $this->db->prepare('INSERT INTO "'.$this->table.'" VALUES (?, ?, CAST(CAST(? AS JSON) AS VARIANT))')
+                ->execute([$this->counts[$this->table], $sourceId, $json]);
+
+            return;
+        }
         if ([] !== $this->batch && $this->batchBytes + strlen($entry) > self::BATCH_BYTES) {
             $this->flush();
         }

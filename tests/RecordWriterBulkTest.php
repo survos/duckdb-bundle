@@ -11,6 +11,39 @@ use Survos\DuckDbBundle\RecordWriter;
 
 final class RecordWriterBulkTest extends TestCase
 {
+    public function testOversizedRecordPreservesEvidenceWithinMemoryLimit(): void
+    {
+        $root = sys_get_temp_dir().'/record-oversized-'.bin2hex(random_bytes(8));
+        mkdir($root);
+        $path = $root.'/raw.duckdb';
+        try {
+            $writer = new RecordWriter($path, memoryLimit: '512MB', threads: 1, repack: false, rowGroupSize: 2048);
+            $text = str_repeat('Source evidence with "quotes", café and line breaks.\n', 440000);
+            $writer->write(['position' => 'before'], 'before');
+            $writer->write(['text' => $text, 'box' => [1.0, 2.125], 'flag' => false], 'large');
+            $writer->suspend();
+            $writer->write(['position' => 'after'], 'after');
+            $writer->selectTable('source');
+            $writer->write(['text' => $text], null);
+            $writer->finish(['dataset' => 'test/oversized']);
+            unset($writer);
+            $db = (new ConnectionFactory())->open($path);
+            $reader = new RecordReader($db);
+            self::assertSame($text, $reader->get('large')['text']);
+            self::assertSame([1.0, 2.125], $reader->get('large')['box']);
+            self::assertFalse($reader->get('large')['flag']);
+            self::assertSame(['before', 'large', 'after'], $db->query('SELECT source_id FROM records ORDER BY sequence')->fetchAll(\PDO::FETCH_COLUMN));
+            self::assertSame(['records' => 3, 'source' => 1], $reader->metadata()['tables']);
+            self::assertSame(1, (int) $db->query('SELECT count(*) FROM source WHERE source_id IS NULL')->fetchColumn());
+        } finally {
+            unset($writer, $reader, $db);
+            foreach (glob($root.'/*') as $file) {
+                unlink($file);
+            }
+            rmdir($root);
+        }
+    }
+
     public function testSmallRowGroupsSurviveSuspendAndBothPublicationModes(): void
     {
         $root = sys_get_temp_dir().'/record-groups-'.bin2hex(random_bytes(8));
