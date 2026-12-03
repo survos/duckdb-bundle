@@ -16,9 +16,21 @@ final readonly class ConnectionFactory
         }
     }
 
+    /**
+     * ext-pdo_duckdb is only suggested, so apps that don't open DuckDB files (or deploy where the driver
+     * isn't built, such as Heroku) can still install the bundle. Call this before touching PDO::DUCKDB_*.
+     */
+    public static function assertDriver(): void
+    {
+        if (!\in_array('duckdb', \PDO::getAvailableDrivers(), true)) {
+            throw new \LogicException('The pdo_duckdb extension is not loaded in this PHP runtime. Install the native DuckDB 2.0 PDO driver to open DuckDB files.');
+        }
+    }
+
     /** A PDO that reports to the profiler when it is on; for callers that run their own ATTACH sequence. */
     public function pdo(string $dsn, string $source, array $options = [], ?string $location = null, ?string $endpoint = null): \PDO
     {
+        self::assertDriver();
         // Installation belongs to provisioning, including implicitly requested extensions.
         $options[\PDO::DUCKDB_ATTR_CONFIG]['autoinstall_known_extensions'] = 'false';
         $db = null === $this->recorder ? new \PDO($dsn, options: $options) : new Debug\TraceablePdo($dsn, $this->recorder, $source, $options, $location, $endpoint);

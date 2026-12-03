@@ -65,7 +65,8 @@ symlink identity, rollback, killed writers and committed/uncommitted WAL recover
 composer require survos/duckdb-bundle
 ```
 
-Requires `ext-pdo` and `ext-pdo_duckdb`, using the native
+Needs `ext-pdo_duckdb` at runtime (Composer only *suggests* it, so the bundle installs and boots without it,
+and opening a connection then throws a clear error). It uses the native
 [PDO driver](https://github.com/thomas-0816/pdo-duckdb-php) with DuckDB 2.0.
 Composer does not install the extension; installing the DuckDB CLI is insufficient.
 Check the PHP runtime serving the application:

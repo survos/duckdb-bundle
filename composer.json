@@ -12,7 +12,6 @@
     "require": {
         "php": "^8.5",
         "ext-pdo": "*",
-        "ext-pdo_duckdb": "*",
         "survos/kit-bundle": "^2.36",
         "symfony/framework-bundle": "^8.1",
         "symfony/lock": "^8.1"
@@ -41,6 +40,7 @@
         }
     },
     "suggest": {
+        "ext-pdo_duckdb": "Required to open DuckDB connections (DuckDB 2.0 native PDO driver). Without it the bundle installs and boots, and opening a connection throws a clear error.",
         "symfony/web-profiler-bundle": "Render the DuckDB toolbar and profile panel in debug applications.",
         "doctrine/dbal": "Automatically profile DuckDB Doctrine queries when the middleware integration is available.",
         "symfony/console": "Use the duckdb:inspect snapshot inspection command.",

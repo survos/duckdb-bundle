@@ -61,6 +61,7 @@ final class ConnectionCoordinator
             if ($readOnly && !is_file($path)) {
                 throw new \InvalidArgumentException('A coordinated reader requires an existing DuckDB file.');
             }
+            ConnectionFactory::assertDriver();
             $db = $this->factory->pdo('duckdb:'.$path, 'coordinated', [
                 \PDO::ATTR_ERRMODE => \PDO::ERRMODE_EXCEPTION,
                 \PDO::DUCKDB_ATTR_CONFIG => ['access_mode' => $readOnly ? 'read_only' : 'read_write'],
