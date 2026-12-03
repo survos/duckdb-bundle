@@ -126,6 +126,32 @@ Keep application debug pages and configuration diagnostics private.
 Multiple processes can read a local file read-only; do not have another process
 write that file concurrently. See [DuckDB concurrency](https://duckdb.org/docs/stable/connect/concurrency).
 
+## Diagnosing memory and spill failures during a build
+
+For a long-running export, capture these settings on the **writer connection** before the first expensive statement. A new diagnostic connection has its own settings. Record the build ID, current stage or table, worker count, and DuckDB version alongside the result.
+
+```sql
+SELECT version();
+SELECT name, value FROM duckdb_settings()
+WHERE name IN ('memory_limit', 'threads', 'temp_directory', 'max_temp_directory_size')
+ORDER BY name;
+```
+
+Keep the full native error, including its second line. In a DuckDB 2.0.1 test with 16 MB of memory and a 1 MB spill cap, a grouped aggregation raised `Out of Memory Error: failed to offload data block` and explicitly named `max_temp_directory_size`. The volume still had free space. Use the evidence below to decide which budget to change.
+
+| Evidence from the failed job | What to check |
+|---|---|
+| Error names `max_temp_directory_size` | Compare the reported used/allowed bytes to that connection's spill cap. This cap governs DuckDB temporary files. |
+| I/O error mentions a full volume, quota, or read-only filesystem | Run `df -h` and `df -i` on the spill and output directories inside the worker container. Check mount mode, quota, and write access as the worker user. |
+| DuckDB cannot allocate or pin a block | Record memory limit, threads, operation, and number of simultaneous instances. Inspect `duckdb_memory()` and `duckdb_temporary_files()` while the instance is alive. |
+| Worker disappears or exits 137 | Check the container termination reason and the change in cgroup v2 `memory.events` counters, especially `oom_kill`. Exit 137 alone does not identify the cause. |
+
+A memory limit budgets the DuckDB buffer manager. Other allocations and other processes also contribute to container RSS. Size budgets for concurrent builders and leave headroom on both RAM and disk. Set a writable, build-specific spill directory before queries start. A disk-backed volume is important when the container's `/tmp` is tmpfs. Final snapshots, WALs, source files and staging outputs also need space beyond the spill cap.
+
+Harvest's main dfolio export uses FolioBundle's `DuckDbFolioExporter`, which opens its own writer, defaults to 6 GB through `DUCKDB_MEMORY_LIMIT`, and puts spill files under the export staging directory. Its post-export indexing uses separate connections and limits. DuckDbBundle's `RecordWriter` accepts per-writer memory and thread overrides. Shared Symfony build-resource configuration and wiring into both paths are tracked in [survos/mono#99](https://github.com/survos/mono/issues/99).
+
+See [DuckDB's memory troubleshooting guide](https://duckdb.org/docs/2.0/guides/performance/oom) and [configuration reference](https://duckdb.org/docs/2.0/configuration/overview).
+
 ## JSON imports
 
 Opening a database does not import adjacent JSON files. DuckDB can query compressed
